@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minha conta · Sementinha</title>
+<link rel="icon" href="/painel/icone-app.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/painel/painel.css">
+<link rel="stylesheet" href="conta.css">
+<script src="conta.js" type="module"></script>
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <section class="cartao">
+    <picture><source srcset="/painel/logo-escuro.svg" media="(prefers-color-scheme: dark)"><img src="/painel/logo.svg" alt="Sementinha" class="logo-grande"></picture>
+    <h1>Minha conta</h1>
+    <p class="suave">Para o adulto que comprou. A criança não precisa entrar.</p>
+    <div id="google"></div>
+    <form id="teste" hidden>
+      <label>E-mail de teste <input name="email" type="email" required value="maria@exemplo.com"></label>
+      <button>Entrar sem o Google (só no modo simulado)</button>
+    </form>
+    <p class="erro" role="alert"></p>
+  </section>
+</main>
+<div id="app" hidden>
+  <header class="topo">
+    <picture><source srcset="/painel/logo-escuro.svg" media="(prefers-color-scheme: dark)"><img src="/painel/logo.svg" alt="Sementinha" class="logo"></picture>
+    <span id="quem" class="suave"></span>
+    <button id="sair" class="discreto">Sair</button>
+  </header>
+  <main id="tela" class="conta" tabindex="-1"></main>
+</div>
+<dialog id="janela"></dialog>
+<noscript>Esta página precisa de JavaScript.</noscript>
+</body>
+</html>

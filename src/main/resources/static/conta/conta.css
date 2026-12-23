@@ -1,0 +1,9 @@
+/* Só o que a conta tem de diferente do painel. */
+#quem { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#google { display: flex; justify-content: center; min-height: 44px; }
+.conta { max-width: 720px; }
+.conta > .cartao { margin-bottom: 1rem; }
+.login { grid-template-columns: minmax(0, 1fr); }
+.login > section { width: min(400px, 100%); display: grid; gap: 1rem; padding: 2rem; text-align: center; }
+.login > section form { width: auto; padding: 0; text-align: left; }
+.login .logo-grande { max-width: 100%; height: auto; max-height: 72px; }

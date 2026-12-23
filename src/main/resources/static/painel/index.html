@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Painel da Sementinha</title>
+<link rel="icon" href="icone-app.svg" type="image/svg+xml">
+<link rel="stylesheet" href="painel.css">
+<script src="painel.js" type="module"></script>
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="form-login" class="cartao">
+    <picture><source srcset="logo-escuro.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Sementinha" class="logo-grande"></picture>
+    <h1>Painel de vendas</h1>
+    <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+    <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="erro" role="alert"></p>
+    <button class="principal">Entrar</button>
+  </form>
+</main>
+<div id="app" hidden>
+  <header class="topo">
+    <picture><source srcset="logo-escuro.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Sementinha" class="logo"></picture>
+    <nav id="menu" aria-label="Seções">
+      <a href="#resumo">Resumo</a>
+      <a href="#vendas">Vendas</a>
+      <a href="#assinaturas">Assinaturas</a>
+      <a href="#produtos">Produtos</a>
+      <a href="#desenhos">Desenhos</a>
+      <a href="#cupons">Cupons</a>
+      <a href="#woovi">Woovi</a>
+      <a href="#admins">Admins</a>
+    </nav>
+    <button id="sair" class="discreto">Sair</button>
+  </header>
+  <p id="modo" class="aviso" hidden></p>
+  <main id="tela" tabindex="-1"></main>
+</div>
+<dialog id="janela"></dialog>
+<div id="dica" class="dica" hidden></div>
+<noscript>O painel precisa de JavaScript.</noscript>
+</body>
+</html>

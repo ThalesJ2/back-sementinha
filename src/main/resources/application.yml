@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: sementinha-backend
+  config:
+    import: "optional:file:.env[.properties]"
+  main:
+    banner-mode: off
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  liquibase:
+    change-log: classpath:/db/changelog/master.yaml
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 11MB
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8090}
+  # Atras de proxy, o IP real vem do X-Forwarded-For; "native" so confia em proxy de rede interna,
+  # entao ninguem de fora consegue fingir outro IP para escapar dos limites.
+  forward-headers-strategy: native
+  shutdown: graceful
+  error:
+    include-message: never
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+    persist-authorization: true
+    operations-sorter: alpha
+  default-produces-media-type: application/json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+sementinha:
+  security:
+    jwt-secret: ${JWT_SECRET:}
+    token-ttl: 8h
+    customer-token-ttl: 30d
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+    first-admin:
+      name: ${ADMIN_NAME:Admin}
+      email: ${ADMIN_EMAIL:}
+      password: ${ADMIN_PASSWORD:}
+  google:
+    # IDs do cliente OAuth do Google (site e aplicativo), separados por virgula. O primeiro e o do site.
+    client-ids: ${GOOGLE_CLIENT_IDS:}
+    keys-url: https://www.googleapis.com/oauth2/v3/certs
+  woovi:
+    base-url: ${WOOVI_BASE_URL:https://api.woovi-sandbox.com}
+    app-id: ${WOOVI_APP_ID:}
+    simulated: ${WOOVI_SIMULATED:false}
+    # Chave publica da Woovi que confere a assinatura dos webhooks. E a mesma para todos os clientes:
+    # https://developers.woovi.com/docs/webhook/seguranca/webhook-signature-validation
+    webhook-public-key: ${WOOVI_WEBHOOK_PUBLIC_KEY:LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlHZk1BMEdDU3FHU0liM0RRRUJBUVVBQTRHTkFEQ0JpUUtCZ1FDLytOdElranpldnZxRCtJM01NdjNiTFhEdApwdnhCalk0QnNSclNkY2EzcnRBd01jUllZdnhTbmQ3amFnVkxwY3RNaU94UU84aWVVQ0tMU1dIcHNNQWpPL3paCldNS2Jxb0c4TU5waS91M2ZwNnp6MG1jSENPU3FZc1BVVUcxOWJ1VzhiaXM1WloySVpnQk9iV1NwVHZKMGNuajYKSEtCQUE4MkpsbitsR3dTMU13SURBUUFCCi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo=}
+  checkout:
+    charge-ttl: 1h
+    subscription-approval-ttl: 3d
+    # Dias a mais de acesso depois do vencimento da assinatura, enquanto a Woovi tenta cobrar de novo.
+    grace-period: 8d
+  drawings:
+    # Arquivos pagos por conta e por dia. Cada desenho sao 3: 200 dao uns 66 desenhos.
+    daily-downloads: ${DRAWINGS_DAILY_DOWNLOADS:200}
+    # A assinatura precisa ser conferida pela internet pelo menos a cada 7 dias.
+    offline-tolerance: 7d
+  tracking:
+    session-window: 30m
+    online-window: 2m
+    retention-days: ${TRACKING_RETENTION_DAYS:395}
+  reconciliation:
+    delay: 2m
+
+logging:
+  level:
+    online.sementinha: ${APP_LOG_LEVEL:INFO}

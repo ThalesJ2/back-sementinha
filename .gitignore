@@ -1,0 +1,12 @@
+target/
+.env
+.env.*
+!.env.example
+.banco-local/
+.idea/
+.vscode/
+*.iml
+*.log
+.DS_Store
+# A arte paga nunca vai para o git nem para a imagem: o lugar dela e o banco.
+desenhos/

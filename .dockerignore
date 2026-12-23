@@ -1,0 +1,8 @@
+target/
+.git/
+.idea/
+.env
+.env.*
+.banco-local/
+# A arte paga nunca vai para o git nem para a imagem: o lugar dela e o banco.
+desenhos/
