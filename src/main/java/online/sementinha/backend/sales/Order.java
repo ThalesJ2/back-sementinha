@@ -17,6 +17,7 @@ import online.sementinha.backend.catalog.PaymentMethod;
 import online.sementinha.backend.catalog.Product;
 import online.sementinha.backend.coupons.Price;
 import online.sementinha.backend.tracking.Attribution;
+import online.sementinha.backend.tracking.Channel;
 
 /** Uma compra. O id tambem e o correlationID enviado a Woovi. */
 @Entity
@@ -68,6 +69,10 @@ public class Order {
 	private String utmSource;
 	private String utmMedium;
 	private String utmCampaign;
+	private String utmContent;
+	private String utmTerm;
+	@Enumerated(EnumType.STRING)
+	private Channel channel;
 	private Instant createdAt;
 	private Instant updatedAt;
 
@@ -103,6 +108,9 @@ public class Order {
 		this.utmSource = attribution.source();
 		this.utmMedium = attribution.medium();
 		this.utmCampaign = attribution.campaign();
+		this.utmContent = attribution.content();
+		this.utmTerm = attribution.term();
+		this.channel = attribution.channel();
 		this.expiresAt = expiresAt;
 		this.createdAt = now;
 		this.updatedAt = now;
@@ -269,6 +277,18 @@ public class Order {
 
 	public String getUtmCampaign() {
 		return utmCampaign;
+	}
+
+	public String getUtmContent() {
+		return utmContent;
+	}
+
+	public String getUtmTerm() {
+		return utmTerm;
+	}
+
+	public Channel getChannel() {
+		return channel;
 	}
 
 	public Instant getCreatedAt() {

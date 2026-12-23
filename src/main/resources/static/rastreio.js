@@ -57,7 +57,9 @@
         referrer: document.referrer.indexOf(location.origin) === 0 ? null : document.referrer || null,
         utmSource: url.get("utm_source"),
         utmMedium: url.get("utm_medium"),
-        utmCampaign: url.get("utm_campaign")
+        utmCampaign: url.get("utm_campaign"),
+        utmContent: url.get("utm_content"),
+        utmTerm: url.get("utm_term")
       })
     }).catch(function () { /* a visita nunca atrapalha o site */ });
   }

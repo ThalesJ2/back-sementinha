@@ -25,6 +25,7 @@ import online.sementinha.backend.shared.ApiException;
 import online.sementinha.backend.shared.Cpf;
 import online.sementinha.backend.shared.PageResponse;
 import online.sementinha.backend.woovi.Reconciliation;
+import online.sementinha.backend.tracking.Channel;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -103,6 +104,7 @@ public class SalesController {
 	}
 
 	public record OrderDetails(OrderItem order, String buyerCpf, String buyerPhone, String medium, String campaign,
+			String content, String term, Channel channel,
 			long listPriceCents, long discountCents, boolean buyerHasAccount,
 			String failureReason, Instant expiresAt, Access access, List<PaymentItem> payments,
 			SubscriptionItem subscription) {
@@ -125,7 +127,8 @@ public class SalesController {
 	OrderDetails order(@PathVariable UUID id) {
 		Order order = orders.findById(id).orElseThrow(() -> ApiException.notFound("Pedido não encontrado."));
 		return new OrderDetails(OrderItem.of(order), Cpf.mask(order.getBuyerCpf()), order.getBuyerPhone(),
-				order.getUtmMedium(), order.getUtmCampaign(), order.getListPriceCents(), order.getDiscountCents(),
+				order.getUtmMedium(), order.getUtmCampaign(), order.getUtmContent(), order.getUtmTerm(),
+				order.getChannel(), order.getListPriceCents(), order.getDiscountCents(),
 				order.getCustomerId() != null, order.getFailureReason(), order.getExpiresAt(),
 				view.access(order),
 				payments.findByOrderIdOrderByInstallmentNumber(id).stream().map(payment -> new PaymentItem(

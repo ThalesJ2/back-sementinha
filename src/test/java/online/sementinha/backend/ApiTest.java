@@ -407,6 +407,7 @@ class ApiTest {
 	void sabeQuemEntrouEDeOndeVeioAVenda() throws Exception {
 		UUID visitor = UUID.randomUUID();
 		long before = admin("GET", "/online", null).json().get("visitors").asLong();
+		long opened = admin("GET", "/dashboard", null).json().get("funnel").get("openedCheckout").asLong();
 		event(visitor, "PAGINA_VISTA", "\"utmSource\":\"TikTok\",\"utmCampaign\":\"natal\",\"path\":\"/?email=segredo\"");
 		event(visitor, "PRODUTO_VISTO", "\"productSlug\":\"sementinha-completa\"");
 		event(visitor, "CHECKOUT_ABERTO", "\"productSlug\":\"sementinha-completa\"");
@@ -432,7 +433,59 @@ class ApiTest {
 			assertThat(source.get("sales").asLong()).isEqualTo(1);
 			assertThat(source.get("visitors").asLong()).isEqualTo(1);
 		});
-		assertThat(dashboard.get("funnel").get("openedCheckout").asLong()).isEqualTo(1);
+		assertThat(dashboard.get("funnel").get("openedCheckout").asLong()).isEqualTo(opened + 1);
+	}
+
+	@Test
+	void mostraQualCampanhaEVideoTrouxeAVenda() throws Exception {
+		UUID visitor = UUID.randomUUID();
+		String first = "\"utmSource\":\"ig\",\"utmMedium\":\"Perfil\",\"utmCampaign\":\"serie\",\"utmContent\":\"ep1\"";
+		String second = "\"utmSource\":\"instagram\",\"utmMedium\":\"ads\",\"utmCampaign\":\"serie\",\"utmContent\":\"ep2\",\"utmTerm\":\"colorir\"";
+		event(visitor, "PAGINA_VISTA", first);
+		event(visitor, "PAGINA_VISTA", first);
+		event(visitor, "PAGINA_VISTA", "\"path\":\"/outra\"");
+		assertThat(sessions(visitor)).isEqualTo(1);
+		// Outro video da mesma rede, minutos depois: e outra visita.
+		event(visitor, "PAGINA_VISTA", second);
+		event(visitor, "CHECKOUT_ABERTO", "\"productSlug\":\"sementinha-completa\"");
+		assertThat(sessions(visitor)).isEqualTo(2);
+		event(UUID.randomUUID(), "PAGINA_VISTA", "\"utmSource\":\"instagram\",\"utmMedium\":\"perfil\"");
+
+		String id = send("POST", "/api/v1/public/checkout", purchase("serie@teste.com", visitor)).json().get("id").asString();
+		webhook(charged("OPENPIX:CHARGE_COMPLETED", id, 1990));
+		JsonNode order = admin("GET", "/orders/" + id, null).json();
+		assertThat(order.get("content").asString()).isEqualTo("ep2");
+		assertThat(order.get("term").asString()).isEqualTo("colorir");
+		assertThat(order.get("channel").asString()).isEqualTo("REDE_SOCIAL_PAGA");
+
+		JsonNode videos = admin("GET", "/acquisition?groupBy=ORIGEM,CAMPANHA,CONTEUDO", null).json().get("rows");
+		assertThat(row(videos, "CONTEUDO", "ep1")).isEqualTo("instagram serie 1 0 0 0 0.0");
+		assertThat(row(videos, "CONTEUDO", "ep2")).isEqualTo("instagram serie 1 1 1 1990 100.0");
+		JsonNode campaigns = admin("GET", "/acquisition", null).json().get("rows");
+		assertThat(row(campaigns, "CAMPANHA", "serie")).isEqualTo("instagram serie 1 1 1 1990 100.0");
+		assertThat(campaigns).anySatisfy(found -> {
+			assertThat(found.get("group").get("ORIGEM").asString()).isEqualTo("instagram");
+			assertThat(found.get("group").get("CAMPANHA").isNull()).isTrue();
+		});
+		assertThat(admin("GET", "/acquisition?groupBy=CANAL", null).json().get("rows")).anySatisfy(found ->
+				assertThat(found.get("group").get("CANAL").asString()).isEqualTo("REDE_SOCIAL_PAGA"));
+		assertThat(admin("GET", "/acquisition?groupBy=buyer_email", null).status()).isEqualTo(400);
+		assertThat(admin("GET", "/acquisition?from=2020-01-01", null).status()).isEqualTo(400);
+	}
+
+	private Integer sessions(UUID visitor) {
+		return jdbc.queryForObject("select count(*) from site_sessions where visitor_id = ?", Integer.class, visitor);
+	}
+
+	private static String row(JsonNode rows, String dimension, String value) {
+		for (JsonNode row : rows) {
+			JsonNode group = row.get("group");
+			if (value.equals(group.get(dimension).asString(null))) {
+				return "%s %s %s %s %s %s %s".formatted(group.get("ORIGEM").asString(), group.get("CAMPANHA").asString(), row.get("visitors"),
+						row.get("openedCheckout"), row.get("sales"), row.get("revenueCents"), row.get("conversionPercent"));
+			}
+		}
+		return "sem linha";
 	}
 
 	private void event(UUID visitor, String type, String fields) throws Exception {
@@ -445,7 +498,7 @@ class ApiTest {
 	@Test
 	void painelExigeLoginESairDerrubaASessao() throws Exception {
 		for (String path : List.of("/dashboard", "/orders", "/orders/export.csv", "/subscriptions", "/products", "/coupons", "/drawings", "/admins",
-				"/online", "/woovi/status", "/woovi/events")) {
+				"/online", "/acquisition", "/woovi/status", "/woovi/events")) {
 			assertThat(send("GET", "/api/v1/admin" + path, null).status()).as(path).isEqualTo(401);
 			assertThat(admin("GET", path, null).status()).as(path).isEqualTo(200);
 		}

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import online.sementinha.backend.shared.DatabaseLock;
 
@@ -38,7 +39,17 @@ public class TrackingService {
 	}
 
 	public record Event(UUID visitorId, EventType type, String path, String productSlug, String referrer,
-			String utmSource, String utmMedium, String utmCampaign) {
+			String utmSource, String utmMedium, String utmCampaign, String utmContent, String utmTerm) {
+
+		Attribution attribution() {
+			return Attribution.of(utmSource, utmMedium, utmCampaign, utmContent, utmTerm, Attribution.host(referrer));
+		}
+
+		/** A pagina foi aberta por um link com UTM. */
+		boolean hasCampaign() {
+			return Stream.of(utmSource, utmMedium, utmCampaign, utmContent, utmTerm)
+					.anyMatch(value -> Attribution.clean(value, 255) != null);
+		}
 	}
 
 	private final JdbcClient jdbc;
@@ -92,32 +103,40 @@ public class TrackingService {
 
 	/** Uma campanha nova na URL abre outra visita, mesmo dentro do prazo. */
 	private Optional<UUID> currentSession(Event event) {
-		String campaignSource = Attribution.clean(event.utmSource(), 100);
+		Attribution link = event.attribution();
 		return jdbc.sql("""
 				select id from site_sessions
 				where visitor_id = :visitor and last_seen_at > :since
-				and (cast(:source as varchar) is null or utm_source = lower(:source))
+				and (not :campaign or (utm_source, utm_medium, utm_campaign, utm_content, utm_term) is not distinct from
+					(cast(:source as varchar), cast(:medium as varchar), cast(:name as varchar), cast(:content as varchar), cast(:term as varchar)))
 				order by last_seen_at desc limit 1""")
 				.param("visitor", event.visitorId())
 				.param("since", Timestamp.from(clock.instant().minus(properties.sessionWindow())))
-				.param("source", campaignSource)
+				.param("campaign", event.hasCampaign())
+				.param("source", link.source())
+				.param("medium", link.medium())
+				.param("name", link.campaign())
+				.param("content", link.content())
+				.param("term", link.term())
 				.query(UUID.class).optional();
 	}
 
 	private UUID open(Event event, String userAgent, Timestamp now) {
 		UUID id = UUID.randomUUID();
-		String host = Attribution.host(event.referrer());
-		Attribution attribution = Attribution.of(event.utmSource(), event.utmMedium(), event.utmCampaign(), host);
+		Attribution attribution = event.attribution();
 		jdbc.sql("""
-				insert into site_sessions (id, visitor_id, utm_source, utm_medium, utm_campaign, referrer_host,
+				insert into site_sessions (id, visitor_id, utm_source, utm_medium, utm_campaign, utm_content, utm_term, channel, referrer_host,
 					landing_path, device, started_at, last_seen_at)
-				values (:id, :visitor, :source, :medium, :campaign, :host, :path, :device, :now, :now)""")
+				values (:id, :visitor, :source, :medium, :campaign, :content, :term, :channel, :host, :path, :device, :now, :now)""")
 				.param("id", id)
 				.param("visitor", event.visitorId())
 				.param("source", attribution.source())
 				.param("medium", attribution.medium())
 				.param("campaign", attribution.campaign())
-				.param("host", host)
+				.param("content", attribution.content())
+				.param("term", attribution.term())
+				.param("channel", attribution.channel().name())
+				.param("host", Attribution.host(event.referrer()))
 				.param("path", Attribution.path(event.path()))
 				.param("device", device(userAgent))
 				.param("now", now)
@@ -132,12 +151,13 @@ public class TrackingService {
 			return Attribution.DIRECT;
 		}
 		return jdbc.sql("""
-				select utm_source, utm_medium, utm_campaign from site_sessions
+				select utm_source, utm_medium, utm_campaign, utm_content, utm_term from site_sessions
 				where visitor_id = :visitor and started_at > :since
 				order by (utm_source = 'direto'), started_at desc limit 1""")
 				.param("visitor", visitorId)
 				.param("since", Timestamp.from(clock.instant().minus(Duration.ofDays(30))))
-				.query((row, index) -> new Attribution(row.getString(1), row.getString(2), row.getString(3)))
+				.query((row, index) -> new Attribution(row.getString(1), row.getString(2), row.getString(3),
+						row.getString(4), row.getString(5)))
 				.optional().orElse(Attribution.DIRECT);
 	}
 

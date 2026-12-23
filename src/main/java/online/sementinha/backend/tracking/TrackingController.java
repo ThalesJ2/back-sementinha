@@ -40,7 +40,9 @@ public class TrackingController {
 			@Schema(description = "document.referrer; só o domínio é guardado.") @Size(max = 4000) String referrer,
 			@Schema(example = "tiktok") @Size(max = 1000) String utmSource,
 			@Schema(example = "bio") @Size(max = 1000) String utmMedium,
-			@Schema(example = "natal-2026") @Size(max = 1000) String utmCampaign) {
+			@Schema(example = "natal-2026") @Size(max = 1000) String utmCampaign,
+			@Schema(description = "Qual peça da campanha: o vídeo, o banner.", example = "ep1-lapis-amarelo") @Size(max = 1000) String utmContent,
+			@Schema(description = "Palavra comprada no anúncio de busca.") @Size(max = 1000) String utmTerm) {
 	}
 
 	@PostMapping("/api/v1/public/events")
@@ -52,6 +54,6 @@ public class TrackingController {
 		}
 		service.record(new TrackingService.Event(request.visitorId(), request.type(), request.path(),
 				request.productSlug(), request.referrer(), request.utmSource(), request.utmMedium(),
-				request.utmCampaign()), http.getHeader(HttpHeaders.USER_AGENT));
+				request.utmCampaign(), request.utmContent(), request.utmTerm()), http.getHeader(HttpHeaders.USER_AGENT));
 	}
 }

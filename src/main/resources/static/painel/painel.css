@@ -73,6 +73,8 @@ label small { font-weight: 400; color: var(--suave); }
 .linha > h1 { margin-right: auto; }
 .linha input, .linha select { width: auto; }
 .linha input[type=search] { flex: 1 1 220px; }
+.link-pronto { margin-top: 1rem; }
+.link-pronto input { flex: 1 1 220px; min-width: 0; }
 .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 20px; padding: 1.1rem 1.25rem; box-shadow: var(--sombra); }
 .cartao > .linha { margin-bottom: .8rem; }
 .cartao > .linha h2 { margin-right: auto; }

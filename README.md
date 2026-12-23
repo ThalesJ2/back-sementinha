@@ -137,7 +137,12 @@ No site e na página de compra, antes do `</body>`:
 ```
 
 Quando a pessoa vê o preço, `sementinha.produtoVisto("sementinha-completa")`; quando abre a compra,
-`sementinha.checkoutAberto("sementinha-completa")`. Nos links do TikTok, use `?utm_source=tiktok&utm_campaign=nome-do-video`.
+`sementinha.checkoutAberto("sementinha-completa")`. Os links para divulgar saem prontos da aba
+**Origens** do painel: `utm_source` (rede), `utm_medium` (lugar do link), `utm_campaign` (série ou promoção) e
+`utm_content` (o vídeo). A mesma aba mostra visitantes, vendas e faturamento de cada um
+(`GET /api/v1/admin/acquisition?groupBy=ORIGEM,CAMPANHA,CONTEUDO`).
+
+A venda é da última origem conhecida nos 30 dias antes da compra, desde que a página de compra mande o `visitorId`.
 
 O script guarda só um número aleatório no navegador. Não grava nome, e-mail nem IP. **Não coloque nas telas em que a
 criança pinta**: o site promete que o aplicativo não pede dados.

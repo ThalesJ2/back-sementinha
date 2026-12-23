@@ -32,6 +32,10 @@ const SITUACAO = {
   PROCESSADO: ["Aplicado", "bom"], IGNORADO: ["Ignorado", ""], REJEITADO: ["Rejeitado", "ruim"],
 };
 const PAGAMENTO = { PIX: "Pix único", PIX_AUTOMATICO: "Pix Automático" };
+const CANAL = {
+  REDE_SOCIAL_PAGA: "Rede social (anúncio)", REDE_SOCIAL_ORGANICA: "Rede social", BUSCA_PAGA: "Busca (anúncio)", BUSCA_ORGANICA: "Busca",
+  EMAIL: "E-mail", MENSAGEM: "Mensagem", INDICACAO: "Outro site", DIRETO: "Direto", OUTROS: "Outros",
+};
 const selo = (s) => h("span", { class: "selo " + (SITUACAO[s]?.[1] ?? "") }, SITUACAO[s]?.[0] ?? s);
 
 /* ---------------------------------------------------------------- acesso */
@@ -98,7 +102,7 @@ $("#sair").addEventListener("click", async () => {
 
 /* ------------------------------------------------------------- navegação */
 let relogio, vez = 0;
-const telas = { resumo, vendas, assinaturas, produtos, desenhos, cupons, woovi, admins };
+const telas = { resumo, vendas, origens, assinaturas, produtos, desenhos, cupons, woovi, admins };
 
 async function navegar() {
   clearInterval(relogio);
@@ -158,6 +162,8 @@ const paginas = (p, ir) => p.totalPages < 2 ? null : h("div", { class: "linha fi
 
 /* ---------------------------------------------------------------- resumo */
 let periodo = 30;
+const periodos = () => [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]].map(([n, nome]) =>
+  h("button", { "aria-pressed": String(n === periodo), onclick: () => { periodo = n; navegar(); } }, nome));
 
 async function resumo() {
   const [d, online] = await Promise.all([
@@ -171,8 +177,7 @@ async function resumo() {
 
   const t = d.totals, a = d.previous, s = d.subscriptions;
   return [
-    h("div", { class: "linha" }, h("h1", {}, "Resumo"), [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]].map(([n, nome]) =>
-      h("button", { "aria-pressed": String(n === periodo), onclick: () => { periodo = n; navegar(); } }, nome))),
+    h("div", { class: "linha" }, h("h1", {}, "Resumo"), periodos()),
     h("section", { class: "numeros" },
       h("div", { class: "cartao numero" }, h("span", {}, "No site agora"), agora, onde),
       numero("Faturamento", reais(t.revenueCents), comparar(t.revenueCents, a.revenueCents)),
@@ -250,6 +255,61 @@ function funil(f) {
   }));
 }
 
+/* --------------------------------------------------------------- origens */
+const AGRUPAR = [
+  ["ORIGEM,CAMPANHA", "Campanha", ["Origem", "Campanha"]], ["ORIGEM,CAMPANHA,CONTEUDO", "Vídeo ou peça", ["Origem", "Campanha", "Vídeo ou peça"]],
+  ["CANAL", "Canal", ["Canal"]], ["ORIGEM", "Origem", ["Origem"]], ["ORIGEM,MEIO", "Lugar do link", ["Origem", "Lugar do link"]],
+];
+let agrupar = AGRUPAR[0][0];
+
+async function origens() {
+  const [, , nomes] = AGRUPAR.find(([v]) => v === agrupar);
+  const d = await chamar(`/admin/acquisition?from=${diasAntes(periodo - 1)}&to=${hoje()}&groupBy=${agrupar}`);
+  const celula = (g, v) => v == null ? "–" : g === "CANAL" ? CANAL[v] : v;
+  return [
+    h("div", { class: "linha" }, h("h1", {}, "Origens"), periodos()),
+    h("section", { class: "cartao" },
+      h("div", { class: "linha" }, h("h2", {}, "O que traz visita e venda"), h("label", {}, "Agrupar por ", h("select", { onchange: (e) => { agrupar = e.target.value; navegar(); } },
+        AGRUPAR.map(([v, nome]) => h("option", { value: v, selected: v === agrupar }, nome))))),
+      tabela([...nomes.map((n) => [n]), ["Visitantes", "valor"], ["Abriram a compra", "valor"], ["Vendas", "valor"], ["Conversão", "valor"], ["Faturamento", "valor"]],
+        d.rows.map((r) => [...agrupar.split(",").map((g) => celula(g, r.group[g])), inteiro(r.visitors), inteiro(r.openedCheckout), inteiro(r.sales),
+          r.conversionPercent == null ? "–" : r.conversionPercent.toLocaleString("pt-BR") + "%", reais(r.revenueCents)]), "Nenhuma visita no período.")),
+    criarLink(),
+  ];
+}
+
+// O link nasce padronizado: sem acento, espaço nem maiúscula, para a mesma campanha não virar duas linhas.
+const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9._]+/g, "-").replace(/^-+|-+$/g, "");
+
+function criarLink() {
+  const saida = h("input", { readonly: true, "aria-label": "Link pronto" });
+  const copiar = h("button", { type: "button", class: "principal", onclick: async () => {
+    try { await navigator.clipboard.writeText(saida.value); copiar.textContent = "Copiado"; setTimeout(() => { copiar.textContent = "Copiar"; }, 2000); } catch { saida.select(); }
+  } }, "Copiar");
+  const escolha = (nome, rotulo, lista) => h("label", {}, rotulo, h("select", { name: nome }, lista.map(([v, texto]) => h("option", { value: v }, texto))));
+  const campo = (nome, rotulo, extra, nota) => h("label", {}, rotulo, h("input", { name: nome, ...extra }), nota && h("small", {}, nota));
+  const form = h("form", { class: "campos", onsubmit: (e) => e.preventDefault() },
+    campo("site", "Página", { value: "https://sementinha.online/", type: "url", required: true }),
+    escolha("utm_source", "Onde vai publicar", [["youtube", "YouTube"], ["tiktok", "TikTok"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["kwai", "Kwai"], ["whatsapp", "WhatsApp"], ["google", "Google"], ["email", "E-mail"]]),
+    escolha("utm_medium", "Lugar do link", [["perfil", "Perfil ou bio"], ["descricao", "Descrição"], ["comentario", "Comentário"], ["mensagem", "Mensagem"], ["ads", "Anúncio pago"]]),
+    campo("utm_campaign", "Campanha", { placeholder: "caiu no desenho" }, "O nome da série ou da promoção"),
+    campo("utm_content", "Vídeo ou peça", { placeholder: "ep1 lápis amarelo" }, "Opcional"));
+  const montar = () => {
+    const v = Object.fromEntries(new FormData(form));
+    let url;
+    try { url = new URL(v.site); } catch { saida.value = ""; copiar.disabled = true; return; }
+    for (const nome of ["utm_source", "utm_medium", "utm_campaign", "utm_content"]) {
+      const valor = semAcento(v[nome]);
+      if (valor) url.searchParams.set(nome, valor); else url.searchParams.delete(nome);
+    }
+    saida.value = url.href;
+    copiar.disabled = false;
+  };
+  form.addEventListener("input", montar);
+  montar();
+  return h("section", { class: "cartao" }, h("div", { class: "linha" }, h("h2", {}, "Criar link para divulgar")), form, h("div", { class: "linha link-pronto" }, saida, copiar));
+}
+
 /* ---------------------------------------------------------------- vendas */
 const filtro = { q: "", status: "", type: "", from: "", to: "", page: 0 };
 const consulta = (extra = {}) => new URLSearchParams(Object.entries({ ...filtro, ...extra }).filter(([, v]) => v !== "" && v != null)).toString();
@@ -296,7 +356,7 @@ async function detalhes(id, dados) {
     ["Cupom", o.couponCode && `${o.couponCode}: ${reais(d.discountCents)} de desconto sobre ${reais(d.listPriceCents)}`],
     ["Pagamento", PAGAMENTO[o.paymentMethod] + (d.subscription ? `, depois ${reais(d.subscription.renewalCents)} ${FREQUENCIA[o.frequency]}` : o.frequency ? ", sem renovar" : "")],
     ["Comprador", o.buyerName + (d.buyerHasAccount ? " (tem conta)" : "")], ["E-mail", o.buyerEmail], ["Telefone", d.buyerPhone && "+" + d.buyerPhone], ["CPF", d.buyerCpf],
-    ["Origem", [o.source, d.medium, d.campaign].filter(Boolean).join(" · ")], ["Pedido em", data(o.createdAt)], ["Pago em", o.paidAt && data(o.paidAt)],
+    ["Origem", [o.source, d.medium, d.campaign, d.content, d.term].filter(Boolean).join(" · ")], ["Canal", CANAL[d.channel]], ["Pedido em", data(o.createdAt)], ["Pago em", o.paidAt && data(o.paidAt)],
     ["Acesso", d.access.granted ? (d.access.validUntil ? "liberado até " + dia(d.access.validUntil) : "liberado para sempre") : "não liberado"],
     ["Assinatura", d.subscription && selo(d.subscription.status)], ["Motivo", d.failureReason]];
   const conteudo = h("div", {}, h("h2", {}, "Venda " + o.code),
