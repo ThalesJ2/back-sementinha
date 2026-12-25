@@ -123,6 +123,7 @@ function cartao(compra) {
     payments.length > 0 && h("div", { class: "rolagem" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, r ? "Mensalidades pagas" : "Pago"), h("th", { scope: "col" }, "Data"), h("th", { scope: "col", class: "valor" }, "Valor"))),
       h("tbody", {}, payments.map((p) => h("tr", {}, h("td", {}, r ? p.number + "ª" : "Pagamento único"), h("td", {}, dia(p.paidAt)), h("td", { class: "valor" }, reais(p.amountCents))))))),
+    o.download && h("div", { class: "linha fim" }, h("a", { class: "botao principal", href: o.download.path }, "Baixar o ZIP")),
     r && r.status !== "CANCELADA" && o.status === "PAGO" && h("div", { class: "linha fim" }, h("button", { class: "perigo", onclick: () => cancelar(compra) }, "Cancelar a renovação")));
 }
 

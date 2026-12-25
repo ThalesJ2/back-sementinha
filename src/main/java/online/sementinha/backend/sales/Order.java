@@ -171,6 +171,10 @@ public class Order {
 		return code;
 	}
 
+	public UUID getProductId() {
+		return productId;
+	}
+
 	public String getProductSlug() {
 		return productSlug;
 	}

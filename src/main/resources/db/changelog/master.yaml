@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-desenhos.sql
   - include:
       file: db/changelog/004-origens.sql
+  - include:
+      file: db/changelog/005-arquivo-do-produto.sql

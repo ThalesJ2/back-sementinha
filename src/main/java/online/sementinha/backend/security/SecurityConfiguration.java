@@ -80,7 +80,8 @@ public class SecurityConfiguration {
 								"/api/v1/webhooks/woovi").permitAll()
 						// Quem pode baixar cada arquivo e decidido no DrawingController.
 						.requestMatchers(HttpMethod.GET, "/api/v1/drawings/**").permitAll()
-						.requestMatchers(HttpMethod.GET, "/", "/painel", "/painel/**", "/conta", "/conta/**", "/rastreio.js", "/actuator/health",
+						.requestMatchers(HttpMethod.GET, "/", "/painel", "/painel/**", "/conta", "/conta/**",
+								"/baixar", "/baixar/**", "/rastreio.js", "/actuator/health",
 								"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 						.requestMatchers("/api/v1/admin/**", "/api/v1/auth/**").hasAuthority("ADMIN")
 						.requestMatchers("/api/v1/customer/**").hasAuthority("CUSTOMER")

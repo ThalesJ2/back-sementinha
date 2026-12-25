@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import online.sementinha.backend.catalog.BillingFrequency;
 import online.sementinha.backend.catalog.BillingType;
 import online.sementinha.backend.catalog.PaymentMethod;
+import online.sementinha.backend.downloads.DownloadLinks;
 import online.sementinha.backend.shared.Money;
 
 import org.springframework.stereotype.Component;
@@ -18,11 +19,14 @@ import org.springframework.stereotype.Component;
 public class OrderView {
 
 	private final SubscriptionRepository subscriptions;
+	private final DownloadLinks downloads;
 	private final CheckoutProperties properties;
 	private final Clock clock;
 
-	public OrderView(SubscriptionRepository subscriptions, CheckoutProperties properties, Clock clock) {
+	public OrderView(SubscriptionRepository subscriptions, DownloadLinks downloads, CheckoutProperties properties,
+			Clock clock) {
 		this.subscriptions = subscriptions;
+		this.downloads = downloads;
 		this.properties = properties;
 		this.clock = clock;
 	}
@@ -44,7 +48,8 @@ public class OrderView {
 			@Schema(description = "As próximas cobranças do Pix Automático.", nullable = true) Long renewalCents,
 			@Schema(description = "Só enquanto está PENDENTE.", nullable = true) Pix pix,
 			@Schema(nullable = true) Instant paidAt,
-			Access access) {
+			Access access,
+			@Schema(description = "Só com a compra paga e se o produto tiver ZIP. O link muda a cada consulta.", nullable = true) DownloadLinks.Download download) {
 	}
 
 	public record Pix(
@@ -58,10 +63,16 @@ public class OrderView {
 		Pix pix = order.getStatus() != OrderStatus.PENDENTE || order.getBrCode() == null ? null
 				: new Pix(order.getBrCode(), "/api/v1/public/orders/" + order.getId() + "/qrcode.svg",
 						order.getPaymentLinkUrl(), order.getExpiresAt());
+		Access access = access(order);
 		return new PublicOrder(order.getId(), order.getCode(), order.getStatus(), order.getProductSlug(),
 				order.getProductName(), order.getBillingType(), order.getFrequency(),
 				order.getPaymentMethod(), order.getListPriceCents(), order.getCouponCode(), order.getDiscountCents(),
-				order.getAmountCents(), Money.format(order.getAmountCents()), order.getRenewalCents(), pix, order.getPaidAt(), access(order));
+				order.getAmountCents(), Money.format(order.getAmountCents()), order.getRenewalCents(), pix, order.getPaidAt(),
+				access, download(order, access));
+	}
+
+	DownloadLinks.Download download(Order order, Access access) {
+		return access.granted() ? downloads.create(order.getId(), order.getProductId()).orElse(null) : null;
 	}
 
 	public Access access(Order order) {

@@ -29,6 +29,7 @@ Testes (sobem um PostgreSQL próprio, sem Docker): `./mvnw test`
 | `POST /api/v1/public/coupons/check` | Preço com o cupom, antes de comprar |
 | `GET /api/v1/public/orders/{id}` | Situação do pedido e o que ele libera (`access.granted`) |
 | `GET /api/v1/public/orders/{id}/qrcode.svg` | Imagem do QR Code |
+| `GET /api/v1/public/downloads/{token}` e `/file` | O ZIP da compra (a página `/baixar/` usa sozinha) |
 | `POST /api/v1/public/purchases/restore` | Recupera a compra em outro aparelho (e-mail + CPF ou código) |
 | `GET /api/v1/public/login-config` | ID do Google para o botão de login |
 | `POST /api/v1/public/events` | Visitas (o `/rastreio.js` chama sozinho) |
@@ -97,6 +98,25 @@ um produto próprio, escondido, para você conferir o preço e pôr à venda.
 
 Cada conta baixa até 200 arquivos pagos por dia (`DRAWINGS_DAILY_DOWNLOADS`). Quem pagou ainda pode copiar o que recebeu;
 o que o sistema impede é baixar sem pagar.
+
+## ZIP da compra
+
+Em **Produtos**, escolha o ZIP que a compra entrega (até 100 MB). Ele fica no banco, sem endereço público. Produto que só
+vende o ZIP precisa de uma chave própria em "Libera no aplicativo": com `completa`, a compra abre todos os desenhos.
+
+Depois de pago, `GET /public/orders/{id}` traz `download.path`. No site, mostre o botão:
+
+```js
+if (pedido.download) botao.href = "https://ENDERECO-DA-API" + pedido.download.path;
+```
+
+O mesmo link está em `/conta/` e, para o atendimento, na aba **Vendas > Ver > Copiar o link**.
+
+- O link é assinado e vale 24 horas (`DOWNLOAD_LINK_TTL`). Venceu, é só pegar outro: a compra não vence junto.
+- A compra é conferida a cada clique. Assinatura encerrada para de baixar.
+- Cada compra baixa até 10 vezes por dia (`DOWNLOAD_DAILY_LIMIT`), somando todos os links dela.
+- Trocar o ZIP entrega o novo também a quem já comprou. Tirar o ZIP corta o download de todos.
+- Quem recebe o link consegue baixar enquanto ele vale; o que o sistema impede é baixar sem compra.
 
 ## Cupons
 
@@ -181,6 +201,7 @@ catalog/   produtos e preços
 sales/     checkout, pedidos, assinaturas; SalesLedger é o único que muda a situação de um pedido
 woovi/     chamadas à Woovi, avisos (webhook) e conferência automática
 drawings/  desenhos: catálogo, arte e quem pode baixar
+downloads/ ZIP dos produtos e o link de quem comprou
 tracking/  visitas
 reports/   números do painel
 coupons/   cupons e a conta do desconto
@@ -188,5 +209,6 @@ customers/ login com Google
 security/  login dos admins e tokens
 resources/static/painel/   tela do painel (HTML, CSS e JS puros)
 resources/static/conta/    conta do cliente
+resources/static/baixar/   página do link de download
 resources/db/changelog/    tabelas
 ```

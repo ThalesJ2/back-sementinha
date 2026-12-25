@@ -43,9 +43,10 @@ p { margin: 0; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--linha); background: var(--cartao); border-radius: 999px; padding: .5rem 1rem; min-height: 40px; font-weight: 700; }
-button:hover { background: var(--realce); }
+a.botao { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: .5rem 1rem; border: 1px solid var(--linha); border-radius: 999px; background: var(--cartao); font-weight: 700; text-decoration: none; }
+button:hover, a.botao:hover { background: var(--realce); }
 button:disabled { opacity: .55; cursor: default; }
-button.principal { background: var(--verde); border-color: var(--verde); color: var(--no-verde); }
+button.principal, a.botao.principal { background: var(--verde); border-color: var(--verde); color: var(--no-verde); }
 button.perigo { color: var(--erro); }
 button.discreto { border-color: transparent; background: transparent; }
 button[aria-pressed=true] { background: var(--texto); color: var(--cartao); border-color: var(--texto); }

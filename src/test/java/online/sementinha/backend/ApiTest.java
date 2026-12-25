@@ -46,6 +46,12 @@ class ApiTest {
 	private JdbcTemplate jdbc;
 	@Autowired
 	private online.sementinha.backend.woovi.Reconciliation reconciliation;
+	@Autowired
+	private online.sementinha.backend.downloads.ProductFiles productFiles;
+	@Autowired
+	private online.sementinha.backend.downloads.DownloadProperties downloadProperties;
+	@Autowired
+	private javax.crypto.SecretKey jwtKey;
 	private final HttpClient http = HttpClient.newHttpClient();
 	/** Cada teste chega de um IP, para os limites de um nao pesarem no outro. */
 	private String ip;
@@ -73,6 +79,8 @@ class ApiTest {
 		registry.add("WOOVI_BASE_URL", WOOVI::url);
 		registry.add("WOOVI_APP_ID", () -> "app-id-de-teste");
 		registry.add("WOOVI_SIMULATED", () -> "false");
+		registry.add("DOWNLOAD_DAILY_LIMIT", () -> "3");
+		registry.add("sementinha.downloads.max-size", () -> "3MB");
 		registry.add("DRAWINGS_DAILY_DOWNLOADS", () -> "6");
 		registry.add("GOOGLE_CLIENT_IDS", () -> "site-id, app-id");
 		registry.add("sementinha.google.keys-url", () -> WOOVI.url() + "/google-keys");
@@ -972,6 +980,150 @@ class ApiTest {
 		assertThat(upload(id, java.util.Map.of("mapa.raw", "87654321".getBytes())).status()).isEqualTo(400);
 		assertThat(upload(id, art("87654321")).json().get("version").asInt()).isEqualTo(3);
 		assertThat(send("POST", "/api/v1/admin/drawings", drawing("x", false, "INATIVO", 490)).status()).isEqualTo(401);
+	}
+
+	// ------------------------------------------------------------ ZIP da compra
+
+	private static byte[] zip(int bytes) throws Exception {
+		var out = new java.io.ByteArrayOutputStream();
+		try (var zip = new java.util.zip.ZipOutputStream(out)) {
+			zip.putNextEntry(new java.util.zip.ZipEntry("desenho.pdf"));
+			byte[] content = new byte[bytes];
+			new java.util.Random(7).nextBytes(content);
+			zip.write(content);
+		}
+		return out.toByteArray();
+	}
+
+	private Reply sendZip(String productId, String name, byte[] content, String session) throws Exception {
+		HttpResponse<String> response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+				+ "/api/v1/admin/products/" + productId + "/file?name=" + java.net.URLEncoder.encode(name, "UTF-8")))
+				.header("Authorization", session).header("Content-Type", "application/zip")
+				.PUT(HttpRequest.BodyPublishers.ofByteArray(content)).build(), HttpResponse.BodyHandlers.ofString());
+		return new Reply(response.statusCode(), response.body(), response);
+	}
+
+	private HttpResponse<byte[]> download(String token) throws Exception {
+		return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/public/downloads/" + token + "/file"))
+				.header("X-Forwarded-For", ip).build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
+	private String kit(String slug) throws Exception {
+		return product("\"slug\":\"" + slug + "\",\"name\":\"Kit\",\"billingType\":\"AVULSO\",\"priceCents\":990");
+	}
+
+	private String buyKit(String slug, boolean pay) throws Exception {
+		Reply reply = send("POST", "/api/v1/public/checkout", "{\"productSlug\":\"" + slug + "\",\"buyer\":{\"name\":\"Ana\",\"email\":\"" + slug + "@teste.com\"}}");
+		assertThat(reply.status()).as(reply.body()).isEqualTo(201);
+		String id = reply.json().get("id").asString();
+		if (pay) {
+			webhook(charged("OPENPIX:CHARGE_COMPLETED", id, 990));
+		}
+		return id;
+	}
+
+	private String link(String orderId) throws Exception {
+		String path = order(orderId).get("download").get("path").asString();
+		assertThat(path).startsWith("/baixar/#");
+		return path.substring("/baixar/#".length());
+	}
+
+	@Test
+	void zipSoSaiDepoisDePagoEChegaInteiro() throws Exception {
+		String product = kit("kit-ferias");
+		byte[] zip = zip(2_500_000);
+		assertThat(sendZip(product, "Kit de férias.zip", zip, token()).status()).isEqualTo(204);
+		String id = buyKit("kit-ferias", false);
+		assertThat(order(id).get("download").isNull()).isTrue();
+		webhook(charged("OPENPIX:CHARGE_COMPLETED", id, 990));
+		JsonNode download = order(id).get("download");
+		assertThat(download.get("sizeBytes").asLong()).isEqualTo(zip.length);
+		assertThat(Instant.parse(download.get("expiresAt").asString())).isBetween(Instant.now().plus(23, ChronoUnit.HOURS), Instant.now().plus(25, ChronoUnit.HOURS));
+
+		String token = link(id);
+		JsonNode info = send("GET", "/api/v1/public/downloads/" + token, null).json();
+		assertThat(info.get("fileName").asString()).isEqualTo("Kit de férias.zip");
+		assertThat(info.get("filePath").asString()).isEqualTo("/api/v1/public/downloads/" + token + "/file");
+		HttpResponse<byte[]> file = download(token);
+		assertThat(file.statusCode()).isEqualTo(200);
+		assertThat(file.body()).isEqualTo(zip);
+		assertThat(file.headers().firstValue("Content-Type")).hasValue("application/zip");
+		assertThat(file.headers().firstValue("Cache-Control")).hasValue("no-store");
+		assertThat(file.headers().firstValue("Content-Disposition").orElseThrow()).startsWith("attachment;").contains("Kit%20de%20f%C3%A9rias.zip");
+
+		JsonNode sale = admin("GET", "/orders/" + id, null).json();
+		assertThat(sale.get("downloads").get("downloads").asInt()).isEqualTo(1);
+		assertThat(sale.get("download").get("path").asString()).startsWith("/baixar/#");
+		for (JsonNode item : admin("GET", "/products", null).json()) {
+			assertThat(item.get("file").isNull()).isEqualTo(!item.get("id").asString().equals(product) && jdbc.queryForObject(
+					"select count(*) from product_files where product_id = ?", Integer.class, UUID.fromString(item.get("id").asString())) == 0);
+		}
+		assertThat(send("GET", "/baixar/", null).body()).contains("Baixar o ZIP");
+	}
+
+	@Test
+	void linkMudadoVencidoOuSemCompraNaoBaixa() throws Exception {
+		String product = kit("kit-link");
+		sendZip(product, "a.zip", zip(1000), token());
+		String id = buyKit("kit-link", true), token = link(id);
+		byte[] bytes = java.util.Base64.getUrlDecoder().decode(token);
+		// Trocar o pedido ou esticar o prazo quebra a assinatura.
+		for (int position : new int[] { 0, 15, 20, 30 }) {
+			byte[] changed = bytes.clone();
+			changed[position] ^= 1;
+			assertThat(download(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(changed)).statusCode()).isEqualTo(404);
+		}
+		assertThat(send("GET", "/api/v1/public/downloads/abc", null).json().get("code").asString()).isEqualTo("LINK_INVALIDO");
+		assertThat(send("GET", "/api/v1/public/downloads/" + id, null).status()).isEqualTo(404);
+
+		var expired = new online.sementinha.backend.downloads.DownloadLinks(productFiles, downloadProperties, jwtKey,
+				java.time.Clock.offset(java.time.Clock.systemUTC(), java.time.Duration.ofHours(-25)))
+				.create(UUID.fromString(id), UUID.fromString(product)).orElseThrow().path().substring("/baixar/#".length());
+		assertThat(send("GET", "/api/v1/public/downloads/" + expired + "/file", null).json().get("code").asString()).isEqualTo("LINK_VENCIDO");
+		// O link nao vale como login.
+		assertThat(send("GET", "/api/v1/customer/me", null, "Authorization", "Bearer " + token).status()).isEqualTo(401);
+
+		// A compra e conferida de novo a cada clique.
+		jdbc.update("update orders set status = 'CANCELADO' where id = ?", UUID.fromString(id));
+		assertThat(send("GET", "/api/v1/public/downloads/" + token + "/file", null).json().get("code").asString()).isEqualTo("ACESSO_ENCERRADO");
+		jdbc.update("update orders set status = 'PAGO' where id = ?", UUID.fromString(id));
+		assertThat(send("DELETE", "/api/v1/admin/products/" + product + "/file", null, "Authorization", token()).status()).isEqualTo(204);
+		assertThat(send("GET", "/api/v1/public/downloads/" + token, null).json().get("code").asString()).isEqualTo("SEM_ARQUIVO");
+		assertThat(order(id).get("download").isNull()).isTrue();
+		assertThat(jdbc.queryForObject("select count(*) from product_file_parts p left join product_files f on f.id = p.file_id where f.id is null", Integer.class)).isZero();
+	}
+
+	@Test
+	void compraBaixaAteOLimiteDoDiaMesmoComCliquesJuntos() throws Exception {
+		sendZip(kit("kit-limite"), "a.zip", zip(1000), token());
+		String id = buyKit("kit-limite", true), token = link(id);
+		// Ver a pagina nao gasta download.
+		for (int i = 0; i < 5; i++) {
+			assertThat(send("GET", "/api/v1/public/downloads/" + token, null).status()).isEqualTo(200);
+		}
+		assertThat(send("HEAD", "/api/v1/public/downloads/" + token + "/file", null).status()).isEqualTo(200);
+		assertThat(together(8, () -> download(token).statusCode()).stream().filter(status -> status == 200).count()).isEqualTo(3);
+		// Link novo da mesma compra nao zera a conta.
+		assertThat(send("GET", "/api/v1/public/downloads/" + link(id), null).json().get("code").asString()).isEqualTo("LIMITE_DE_DOWNLOADS");
+	}
+
+	@Test
+	void zipErradoNaoEntraENaoApagaOAnterior() throws Exception {
+		String product = kit("kit-errado");
+		byte[] good = zip(1000);
+		assertThat(sendZip(product, "bom.zip", good, token()).status()).isEqualTo(204);
+		assertThat(sendZip(product, "x.zip", "nao sou zip".getBytes(), token()).status()).isEqualTo(400);
+		assertThat(sendZip(product, "x.zip", java.util.Arrays.copyOf(good, good.length - 30), token()).status()).isEqualTo(400);
+		assertThat(sendZip(product, "x.exe", good, token()).status()).isEqualTo(400);
+		assertThat(sendZip(product, "x.zip", zip(3_500_000), token()).json().get("code").asString()).isEqualTo("ARQUIVO_GRANDE");
+		assertThat(sendZip(UUID.randomUUID().toString(), "x.zip", good, token()).status()).isEqualTo(404);
+		assertThat(sendZip(product, "x.zip", good, customer("curiosa@gmail.com")).status()).isEqualTo(403);
+		assertThat(download(link(buyKit("kit-errado", true))).body()).isEqualTo(good);
+		// Trocar o ZIP vale para quem ja comprou.
+		byte[] other = zip(2000);
+		assertThat(sendZip(product, "../../novo.zip", other, token()).status()).isEqualTo(204);
+		assertThat(jdbc.queryForObject("select name from product_files where product_id = ?", String.class, UUID.fromString(product))).isEqualTo("..-..-novo.zip");
+		assertThat(download(link(jdbc.queryForObject("select id::text from orders where product_slug = 'kit-errado'", String.class))).body()).isEqualTo(other);
 	}
 
 	@Test

@@ -38,6 +38,7 @@ public class OpenApiConfiguration {
 				.tags(List.of(
 						new Tag().name("Público · Produtos").description("Preços para o site e o aplicativo"),
 						new Tag().name("Público · Checkout").description("Pix avulso e Pix Automático"),
+						new Tag().name("Público · Download").description("O ZIP da compra, por um link com prazo"),
 						new Tag().name("Desenhos").description("Catálogo e arte para o aplicativo; a paga só com a compra"),
 						new Tag().name("Cliente · Conta").description("Login com Google, compras e mensalidades"),
 						new Tag().name("Público · Visitas").description("Quem está entrando no site"),

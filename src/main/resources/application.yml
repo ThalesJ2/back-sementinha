@@ -84,6 +84,11 @@ sementinha:
     daily-downloads: ${DRAWINGS_DAILY_DOWNLOADS:200}
     # A assinatura precisa ser conferida pela internet pelo menos a cada 7 dias.
     offline-tolerance: 7d
+  downloads:
+    # O link do ZIP de uma compra: prazo e quantas vezes ela baixa por dia.
+    link-ttl: ${DOWNLOAD_LINK_TTL:24h}
+    daily-limit: ${DOWNLOAD_DAILY_LIMIT:10}
+    max-size: 100MB
   tracking:
     session-window: 30m
     online-window: 2m

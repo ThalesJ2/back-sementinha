@@ -21,6 +21,8 @@ import online.sementinha.backend.SementinhaApplication;
 import online.sementinha.backend.catalog.BillingFrequency;
 import online.sementinha.backend.catalog.BillingType;
 import online.sementinha.backend.catalog.PaymentMethod;
+import online.sementinha.backend.downloads.DownloadCounter;
+import online.sementinha.backend.downloads.DownloadLinks;
 import online.sementinha.backend.shared.ApiException;
 import online.sementinha.backend.shared.Cpf;
 import online.sementinha.backend.shared.PageResponse;
@@ -61,15 +63,18 @@ public class SalesController {
 	private final SubscriptionCancellation cancellation;
 	private final Reconciliation reconciliation;
 	private final OrderView view;
+	private final DownloadCounter downloads;
 
 	public SalesController(OrderRepository orders, SubscriptionRepository subscriptions, PaymentRepository payments,
-			SubscriptionCancellation cancellation, Reconciliation reconciliation, OrderView view) {
+			SubscriptionCancellation cancellation, Reconciliation reconciliation, OrderView view,
+			DownloadCounter downloads) {
 		this.orders = orders;
 		this.subscriptions = subscriptions;
 		this.payments = payments;
 		this.cancellation = cancellation;
 		this.reconciliation = reconciliation;
 		this.view = view;
+		this.downloads = downloads;
 	}
 
 	public record OrderItem(UUID id, String code, OrderStatus status, String productName, BillingType billingType,
@@ -107,7 +112,9 @@ public class SalesController {
 			String content, String term, Channel channel,
 			long listPriceCents, long discountCents, boolean buyerHasAccount,
 			String failureReason, Instant expiresAt, Access access, List<PaymentItem> payments,
-			SubscriptionItem subscription) {
+			SubscriptionItem subscription,
+			@Schema(description = "Link do ZIP para mandar a quem comprou.", nullable = true) DownloadLinks.Download download,
+			DownloadCounter.Total downloads) {
 	}
 
 	@GetMapping("/orders")
@@ -126,15 +133,16 @@ public class SalesController {
 	@Operation(summary = "Detalhes de uma venda", description = "O CPF vem mascarado.")
 	OrderDetails order(@PathVariable UUID id) {
 		Order order = orders.findById(id).orElseThrow(() -> ApiException.notFound("Pedido não encontrado."));
+		Access access = view.access(order);
 		return new OrderDetails(OrderItem.of(order), Cpf.mask(order.getBuyerCpf()), order.getBuyerPhone(),
 				order.getUtmMedium(), order.getUtmCampaign(), order.getUtmContent(), order.getUtmTerm(),
 				order.getChannel(), order.getListPriceCents(), order.getDiscountCents(),
 				order.getCustomerId() != null, order.getFailureReason(), order.getExpiresAt(),
-				view.access(order),
+				access,
 				payments.findByOrderIdOrderByInstallmentNumber(id).stream().map(payment -> new PaymentItem(
 						payment.getInstallmentNumber(), payment.getAmountCents(), payment.getPaidAt())).toList(),
 				subscriptions.findByOrderId(id).flatMap(found -> subscriptions.findWithOrderById(found.getId()))
-						.map(this::item).orElse(null));
+						.map(this::item).orElse(null), view.download(order, access), downloads.total(id));
 	}
 
 	@PostMapping("/orders/{id}/sync")

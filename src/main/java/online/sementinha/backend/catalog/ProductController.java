@@ -3,6 +3,7 @@ package online.sementinha.backend.catalog;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import online.sementinha.backend.downloads.ProductFiles;
 import online.sementinha.backend.shared.ApiException;
 
 import org.springframework.http.HttpStatus;
@@ -35,10 +37,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProductController {
 
 	private final ProductRepository repository;
+	private final ProductFiles files;
 	private final Clock clock;
 
-	public ProductController(ProductRepository repository, Clock clock) {
+	public ProductController(ProductRepository repository, ProductFiles files, Clock clock) {
 		this.repository = repository;
+		this.files = files;
 		this.clock = clock;
 	}
 
@@ -63,20 +67,27 @@ public class ProductController {
 
 	public record ProductResponse(UUID id, String slug, String name, String description, BillingType billingType,
 			BillingFrequency frequency, long priceCents, Long compareAtCents, String accessKey, String imageUrl,
-			ProductStatus status, boolean acceptsSinglePix, int sortOrder, Instant updatedAt) {
+			ProductStatus status, boolean acceptsSinglePix, int sortOrder, Instant updatedAt,
+			@Schema(description = "O ZIP que a compra entrega.", nullable = true) ProductFile file) {
 
-		static ProductResponse of(Product product) {
+		static ProductResponse of(Product product, ProductFiles.Info file) {
 			return new ProductResponse(product.getId(), product.getSlug(), product.getName(), product.getDescription(),
 					product.getBillingType(), product.getFrequency(), product.getPriceCents(),
 					product.getCompareAtCents(), product.getAccessKey(), product.getImageUrl(), product.getStatus(),
-					product.isAcceptsSinglePix(), product.getSortOrder(), product.getUpdatedAt());
+					product.isAcceptsSinglePix(), product.getSortOrder(), product.getUpdatedAt(),
+					file == null ? null : new ProductFile(file.name(), file.sizeBytes(), file.updatedAt()));
 		}
+	}
+
+	public record ProductFile(String name, long sizeBytes, Instant updatedAt) {
 	}
 
 	@GetMapping
 	@Operation(summary = "Lista todos os produtos, inclusive os inativos")
 	List<ProductResponse> list() {
-		return repository.findAllByOrderBySortOrderAscNameAsc().stream().map(ProductResponse::of).toList();
+		Map<UUID, ProductFiles.Info> byProduct = files.all();
+		return repository.findAllByOrderBySortOrderAscNameAsc().stream()
+				.map(product -> ProductResponse.of(product, byProduct.get(product.getId()))).toList();
 	}
 
 	@PostMapping
@@ -106,6 +117,7 @@ public class ProductController {
 			throw ApiException.conflict("SLUG_EM_USO", "Já existe um produto com esse endereço.");
 		});
 		product.update(request, clock.instant());
-		return ProductResponse.of(repository.save(product));
+		Product saved = repository.save(product);
+		return ProductResponse.of(saved, files.find(saved.getId()).orElse(null));
 	}
 }

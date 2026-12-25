@@ -45,12 +45,13 @@ const sessao = {
 };
 
 async function chamar(caminho, { method = "GET", body, bruto } = {}) {
+  const arquivo = body instanceof Blob;
   let resposta;
   try {
     resposta = await fetch(API + caminho, {
       method,
-      headers: { ...(sessao.token && { Authorization: "Bearer " + sessao.token }), ...(body && !(body instanceof FormData) && { "Content-Type": "application/json" }) },
-      body: body instanceof FormData ? body : body && JSON.stringify(body),
+      headers: { ...(sessao.token && { Authorization: "Bearer " + sessao.token }), ...(body && !(body instanceof FormData) && { "Content-Type": arquivo ? "application/zip" : "application/json" }) },
+      body: arquivo || body instanceof FormData ? body : body && JSON.stringify(body),
     });
   } catch {
     throw new Error("Sem conexão com o servidor.");
@@ -358,12 +359,18 @@ async function detalhes(id, dados) {
     ["Comprador", o.buyerName + (d.buyerHasAccount ? " (tem conta)" : "")], ["E-mail", o.buyerEmail], ["Telefone", d.buyerPhone && "+" + d.buyerPhone], ["CPF", d.buyerCpf],
     ["Origem", [o.source, d.medium, d.campaign, d.content, d.term].filter(Boolean).join(" · ")], ["Canal", CANAL[d.channel]], ["Pedido em", data(o.createdAt)], ["Pago em", o.paidAt && data(o.paidAt)],
     ["Acesso", d.access.granted ? (d.access.validUntil ? "liberado até " + dia(d.access.validUntil) : "liberado para sempre") : "não liberado"],
-    ["Assinatura", d.subscription && selo(d.subscription.status)], ["Motivo", d.failureReason]];
+    ["Assinatura", d.subscription && selo(d.subscription.status)], ["Motivo", d.failureReason],
+    ["ZIP", (d.download || d.downloads.downloads > 0) && (d.downloads.downloads ? `baixado ${inteiro(d.downloads.downloads)}x, a última em ${data(d.downloads.lastAt)}` : "ainda não baixou")]];
+  const link = d.download && location.origin + d.download.path;
   const conteudo = h("div", {}, h("h2", {}, "Venda " + o.code),
     h("dl", {}, campos.filter(([, v]) => v).flatMap(([n, v]) => [h("dt", {}, n), h("dd", {}, v)])),
     d.payments.length > 0 && tabela([["Parcela"], ["Pago em"], ["Valor", "valor"]], d.payments.map((p) => [String(p.installmentNumber), data(p.paidAt), reais(p.amountCents)]), ""),
+    link && h("label", {}, "Link para baixar o ZIP", h("input", { value: link, readonly: true, onfocus: (e) => e.target.select() }), h("small", {}, `Mande só para quem comprou. Vale até ${data(d.download.expiresAt)}.`)),
     erro,
-    h("div", { class: "linha fim" }, o.status !== "FALHOU" && h("button", { onclick: async (e) => {
+    h("div", { class: "linha fim" }, link && h("button", { onclick: async (e) => {
+      try { await navigator.clipboard.writeText(link); e.target.textContent = "Copiado"; }
+      catch { erro.textContent = "Não deu para copiar sozinho. Selecione o link e copie."; }
+    } }, "Copiar o link"), o.status !== "FALHOU" && h("button", { onclick: async (e) => {
       e.target.disabled = true;
       try { await detalhes(id, await chamar(`/admin/orders/${id}/sync`, { method: "POST" })); navegar(); }
       catch (falha) { erro.textContent = falha.message; e.target.disabled = false; }
@@ -400,12 +407,14 @@ async function produtos() {
     h("div", { class: "linha" }, h("h1", {}, "Produtos"), h("button", { class: "principal", onclick: () => editarProduto() }, "Novo produto")),
     h("section", { class: "cartao" },
       tabela([["Produto"], ["Tipo"], ["Situação"], ["Preço", "valor"], [""]],
-        lista.map((p) => [h("span", {}, p.name, h("small", {}, p.slug)), p.billingType === "AVULSO" ? "Pagamento único" : h("span", {}, "Plano", h("small", {}, p.acceptsSinglePix ? "Pix Automático ou Pix único" : "Pix Automático")), selo(p.status),
+        lista.map((p) => [h("span", {}, p.name, h("small", {}, p.slug), p.file && h("small", {}, `ZIP: ${p.file.name}`)), p.billingType === "AVULSO" ? "Pagamento único" : h("span", {}, "Plano", h("small", {}, p.acceptsSinglePix ? "Pix Automático ou Pix único" : "Pix Automático")), selo(p.status),
           h("span", {}, reais(p.priceCents), p.frequency && h("small", {}, FREQUENCIA[p.frequency])),
           h("button", { onclick: () => editarProduto(p), "aria-label": "Editar " + p.name }, "Editar")]), "Nenhum produto.")),
   ];
 }
 
+const MAXIMO_ZIP = 100; // MB, o mesmo de sementinha.downloads.max-size
+const megas = (bytes) => (bytes / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " MB";
 const emReais = (centavos) => centavos == null ? "" : (centavos / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 });
 function emCentavos(texto) {
   if (!texto.trim()) return null;
@@ -424,17 +433,30 @@ function editarProduto(p) {
   const ajustar = () => { frequencia.hidden = unico.hidden = $("select", tipo).value === "AVULSO"; };
   $("select", tipo).addEventListener("change", ajustar);
   ajustar();
+  let salvo = p;
   abrirJanela(h("form", { onsubmit: async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target)), botao = $("button.principal", e.target);
+    const { zip } = d;
+    delete d.zip;
     botao.disabled = true;
+    erro.textContent = "";
     try {
+      if (zip.size > MAXIMO_ZIP * 1024 * 1024) throw new Error(`Esse ZIP tem ${megas(zip.size)}. O máximo é ${MAXIMO_ZIP} MB.`);
       const body = { ...d, frequency: d.billingType === "ASSINATURA" ? d.frequency : null, acceptsSinglePix: d.billingType === "ASSINATURA" && d.acceptsSinglePix === "true", priceCents: emCentavos(d.price), compareAtCents: emCentavos(d.compareAt), description: d.description || null, imageUrl: d.imageUrl || null, sortOrder: Number(d.sortOrder) || 0 };
       delete body.price; delete body.compareAt;
-      await chamar("/admin/products" + (p ? "/" + p.id : ""), { method: p ? "PUT" : "POST", body });
+      // Se só o ZIP falhar, tentar de novo não cria outro produto.
+      const gravar = (status) => chamar("/admin/products" + (salvo ? "/" + salvo.id : ""), { method: salvo ? "PUT" : "POST", body: { ...body, status } });
+      // Produto novo com ZIP só vai à venda depois que o arquivo chegou.
+      if (!salvo) salvo = await gravar(zip.size ? "INATIVO" : body.status);
+      if (zip.size) {
+        botao.textContent = "Enviando o ZIP…";
+        await chamar(`/admin/products/${salvo.id}/file?name=${encodeURIComponent(zip.name)}`, { method: "PUT", body: zip });
+      }
+      await gravar(body.status);
       janela.close();
       navegar();
-    } catch (falha) { erro.textContent = falha.message; botao.disabled = false; }
+    } catch (falha) { erro.textContent = falha.message; botao.disabled = false; botao.textContent = "Salvar"; }
   } },
   h("h2", {}, p ? "Editar produto" : "Novo produto"),
   h("div", { class: "campos" },
@@ -443,12 +465,15 @@ function editarProduto(p) {
     tipo, frequencia, unico,
     campo("price", "Preço (R$)", emReais(p?.priceCents), { required: true, inputmode: "decimal", placeholder: "19,90" }, p && "Vale para as próximas vendas"),
     campo("compareAt", "Preço antigo riscado (R$)", emReais(p?.compareAtCents), { inputmode: "decimal" }, "Opcional"),
-    campo("accessKey", "Libera no aplicativo", p?.accessKey ?? "completa", { required: true, pattern: "[a-z0-9\\-]+" }),
+    campo("accessKey", "Libera no aplicativo", p?.accessKey, { required: true, pattern: "[a-z0-9\\-]+", placeholder: "kit-de-ferias" }, "completa = todos os desenhos. Para vender só o ZIP, repita o endereço do produto"),
     escolha("status", "Situação", p?.status ?? "INATIVO", [["ATIVO", "À venda"], ["INATIVO", "Escondido"]]),
     campo("imageUrl", "Imagem", p?.imageUrl, { type: "url", placeholder: "https://" }, "Opcional"),
     campo("sortOrder", "Ordem na lista", p?.sortOrder ?? 0, { type: "number" }),
-    h("label", { class: "inteiro" }, "Descrição", h("textarea", { name: "description", rows: 3, maxlength: 2000 }, p?.description ?? ""))),
-  erro, h("div", { class: "linha fim" }, fechar("Voltar"), h("button", { class: "principal" }, "Salvar"))));
+    h("label", { class: "inteiro" }, "Descrição", h("textarea", { name: "description", rows: 3, maxlength: 2000 }, p?.description ?? "")),
+    h("label", { class: "inteiro" }, "ZIP que a compra entrega", h("input", { type: "file", name: "zip", accept: ".zip,application/zip" }),
+      h("small", {}, p?.file ? `Agora: ${p.file.name}, ${megas(p.file.sizeBytes)}. Escolha outro só se for trocar; quem já comprou recebe o novo.` : `Opcional, até ${MAXIMO_ZIP} MB. Quem pagar recebe um link para baixar.`))),
+  erro, h("div", { class: "linha fim" }, p?.file && h("button", { type: "button", class: "perigo", onclick: () => { janela.close(); confirmar("Tirar o ZIP?", "Quem já comprou também deixa de baixar.", "Tirar o ZIP", () => chamar(`/admin/products/${p.id}/file`, { method: "DELETE" })); } }, "Tirar o ZIP"),
+    fechar("Voltar"), h("button", { class: "principal" }, "Salvar"))));
 }
 
 /* ------------------------------------------------------------- desenhos */
